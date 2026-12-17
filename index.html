@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#140c22">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Revier</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: Spielkarten-HUD bei Sonnenuntergang, knapp und laut
+   IDEA: Pause-Menü-Karte eines Open-World-Spiels über der echten Heimat
+   PICTURE: die Karte selbst, vollflächig, mit Blips und Spielerpfeil
+   COLOUR+TYPE: Nacht-Schiefer, Pink->Orange-Sonnenuntergang, Anton + Barlow
+   LAYOUT: Karte randlos, HUD oben, Knöpfe unten rechts, Bottom-Sheet */
+:root{color-scheme:dark;--bg:#140c22;--glass:rgba(20,12,34,.92);--ink:#f4f1fa;--mute:#a79fba;--pink:#ff4f9a;--org:#ffa53d;--line:rgba(255,255,255,.12);--sh:0px;
+--sun:linear-gradient(100deg,#ff4f9a 0%,#ff7a59 55%,#ffc04d 100%)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:2px solid var(--org);outline-offset:2px}
+.hud{position:fixed;top:calc(env(safe-area-inset-top) + 12px);left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
+.logo{font:400 34px/1 Anton,Impact,sans-serif;letter-spacing:.5px;background:var(--sun);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #0008)}
+.where{font:700 15px/1.2 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.6px;text-shadow:0 1px 3px #000;margin-top:3px}
+.chip{pointer-events:auto;background:var(--glass);border:1px solid var(--line);border-radius:99px;padding:6px 12px;font:600 14px 'Barlow Condensed',sans-serif;display:flex;gap:7px;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;background:#777}.dot.on{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.dot.wait{background:var(--org)}
+.sheet-on .fabs{opacity:0;pointer-events:none}
+.fabs{position:fixed;right:14px;bottom:calc(env(safe-area-inset-bottom) + 18px + var(--sh));display:flex;flex-direction:column;gap:12px;z-index:5;transition:bottom .25s,opacity .2s}
+.fab{width:54px;height:54px;border-radius:50%;background:var(--glass);border:1px solid var(--line);display:grid;place-items:center;box-shadow:0 6px 18px #0007}
+.fab svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}
+.fab.big{background:var(--sun);border:0;width:62px;height:62px}.fab.big svg{stroke:#1a0d22;stroke-width:3}
+.fab.follow{border-color:var(--org)}.fab.follow svg{stroke:var(--org)}
+.blip{width:34px;height:34px;border-radius:50%;background:var(--c);border:2.5px solid #fff;display:grid;place-items:center;box-shadow:0 3px 8px #000a;cursor:pointer}
+.blip svg{width:19px;height:19px;fill:#fff;stroke:#fff}
+.blip.here{animation:pulse 1.6s infinite}
+.bl{position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;font:700 12px 'Barlow Condensed',sans-serif;text-transform:uppercase;text-shadow:0 0 3px #000,0 0 3px #000}
+.me{width:44px;height:44px;display:grid;place-items:center;position:relative}
+.me i{position:absolute;inset:6px;border-radius:50%;background:rgba(255,79,154,.25);animation:ring 2s infinite}
+.me svg{width:28px;height:28px;filter:drop-shadow(0 2px 3px #000);transition:transform .3s}
+@keyframes ring{from{transform:scale(.6);opacity:1}to{transform:scale(1.6);opacity:0}}
+@keyframes pulse{50%{box-shadow:0 0 0 9px rgba(255,255,255,.18),0 3px 8px #000a}}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;background:var(--glass);backdrop-filter:blur(10px);border-radius:20px 20px 0 0;max-height:74vh;overflow:auto;padding:8px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -10px 30px #0008}
+.sheet::before{content:"";position:sticky;top:0;display:block;height:3px;margin:0 -18px 10px;background:var(--sun)}
+.sheet.open{transform:none}
+.sh-head{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.sh-head h2{margin:0;font:400 26px/1.05 Anton,sans-serif;letter-spacing:.3px}
+.sh-head small{color:var(--mute);font-size:14px}
+.x{margin-left:auto;width:44px;height:44px;border-radius:50%;font-size:22px;color:var(--mute);flex:none}
+.items{list-style:none;margin:0 0 8px;padding:0}
+.items li{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.items li.d span{text-decoration:line-through;color:var(--mute)}
+.items span{flex:1;overflow-wrap:anywhere}
+.ck{width:26px;height:26px;border-radius:7px;border:2px solid var(--org);flex:none;display:grid;place-items:center}
+.d .ck{background:var(--org)}.d .ck::after{content:"✓";color:#1a0d22;font-weight:700}
+.rm{color:var(--mute);width:34px;height:34px;font-size:18px}
+.add{display:flex;gap:8px;margin:6px 0 4px}
+input[type=text],input[type=search],textarea{width:100%;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:12px;padding:11px 13px;font-size:16px}
+textarea{min-height:96px;resize:vertical}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.09);border:1px solid var(--line);font:600 16px 'Barlow Condensed',sans-serif;letter-spacing:.4px;text-transform:uppercase;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;color:var(--ink);flex:none}
+.btn.pri{background:var(--sun);color:#1a0d22;border:0}
+.btn.warn{color:#ff7a7a}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+label.l{display:block;font:700 14px 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.6px;color:var(--mute);margin:14px 0 6px}
+.cats{display:flex;flex-wrap:wrap;gap:8px}
+.cat{display:flex;align-items:center;gap:7px;padding:6px 12px 6px 6px;border-radius:99px;border:1px solid var(--line);min-height:40px}
+.cat .blip{width:28px;height:28px;border-width:2px}.cat .blip svg{width:15px;height:15px}
+.cat[aria-pressed=true]{border-color:var(--org);background:rgba(255,165,61,.12)}
+.res button{display:block;width:100%;text-align:left;padding:10px 4px;border-bottom:1px solid var(--line);font-size:15px}
+.res small{color:var(--mute)}
+.pl{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 0;border-bottom:1px solid var(--line)}
+.pl b{display:block;font-weight:600}.pl small{color:var(--mute)}
+.pl .km{margin-left:auto;font:600 15px 'Barlow Condensed',sans-serif;white-space:nowrap;color:var(--org)}
+.empty{color:var(--mute);padding:14px 0}
+.cross{position:fixed;left:50%;top:calc((100% - var(--sh))/2);width:46px;height:46px;transform:translate(-50%,-100%);z-index:4;display:none;pointer-events:none}
+.cross.on{display:block}
+.banner{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 92px);z-index:9;text-align:center;pointer-events:none;opacity:0;transform:translateY(12px);transition:.4s}
+.banner.on{opacity:1;transform:none}
+.banner b{display:block;font:400 clamp(34px,10vw,64px)/1 Anton,sans-serif;background:var(--sun);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 0 #000) drop-shadow(0 0 14px #000);padding:0 12px}
+.banner span{font:700 17px 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:2px;text-shadow:0 0 6px #000}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 70px);transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:10;font-size:15px;display:none;max-width:90vw}
+.toast.on{display:block}
+.maplibregl-ctrl-attrib{font-size:10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="hud">
+  <div><div class="logo">REVIER</div><div class="where" id="where">Siefersheim &amp; Umgebung</div></div>
+  <div class="chip" id="gps"><span class="dot wait" id="gdot"></span><span id="gtxt">GPS …</span></div>
+</div>
+<svg class="cross" id="cross" viewBox="0 0 46 46"><path d="M23 44C23 44 8 28 8 17a15 15 0 0 1 30 0c0 11-15 27-15 27z" fill="#ff4f9a" stroke="#fff" stroke-width="2.5"/><circle cx="23" cy="17" r="5.5" fill="#fff"/></svg>
+<div class="fabs" id="fabs">
+  <button class="fab" id="bLoc" aria-label="Zu meinem Standort"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
+  <button class="fab" id="bList" aria-label="Alle Orte"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+  <button class="fab big" id="bAdd" aria-label="Ort hinzufügen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+<div class="sheet" id="sheet"></div>
+<div class="banner" id="banner"><b id="bnT"></b><span id="bnS"></span></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="imp" accept="application/json,.json" hidden>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON={
+ bau:'<svg viewBox="0 0 24 24"><path d="M4 15a8 8 0 0 1 16 0v1H4z"/><rect x="2" y="16.5" width="20" height="2.6" rx="1.2"/><rect x="10.8" y="5.5" width="2.4" height="5" fill="#0005" stroke="none"/></svg>',
+ shop:'<svg viewBox="0 0 24 24"><path d="M2.5 4h3l2.3 10.5h10.4l2.2-7.5H6.9" fill="none" stroke-width="2.4" stroke-linejoin="round"/><circle cx="9.5" cy="19" r="1.8"/><circle cx="17" cy="19" r="1.8"/></svg>',
+ home:'<svg viewBox="0 0 24 24"><path d="M12 3 2 11.5h3V21h5v-6h4v6h5v-9.5h3z"/></svg>',
+ misc:'<svg viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>'};
+const CAT={bau:{n:'Baustelle',c:'#ff8a1f',r:80},shop:{n:'Einkauf',c:'#2fc46f',r:120},home:{n:'Privat',c:'#3a8dff',r:60},misc:{n:'Sonstiges',c:'#b05cff',r:100}};
+const KEY='revier.v1';
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!Array.isArray(S.places))S={places:[]};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern hat nicht geklappt')}};
+const byId=id=>S.places.find(p=>p.id===id);
+const dist=(a,b)=>{const R=6371e3,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lng-a.lng)*r;const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
+const fmt=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?1:0).replace('.',',')+' km';
+const blipHTML=k=>`<span class="blip" style="--c:${CAT[k].c}">${ICON[k]}</span>`;
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
+
+/* ---------- Karte ---------- */
+const C={land:'#272a37',res:'#30334a',ind:'#36303f',wood:'#1d3a2d',grass:'#283a2b',farm:'#2c3228',vine:'#3b2846',water:'#1f72b4',bld:'#4a4f66',minor:'#9da2b6',road:'#eceef5',main:'#ffcf5c',hwy:'#ff4f9a',rail:'#6b6e80',halo:'#11131d'};
+const W=(a,b)=>['interpolate',['exponential',1.5],['zoom'],10,a,18,b];
+const cls=(...c)=>['in',['get','class'],['literal',c]];
+const road=(id,classes,col,w,minz=0)=>[
+ {id:id+'-c',type:'line',source:'om','source-layer':'transportation',minzoom:minz,filter:cls(...classes),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.halo,'line-width':W(w[0]+1,w[1]+3)}},
+ {id,type:'line',source:'om','source-layer':'transportation',minzoom:minz,filter:cls(...classes),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':col,'line-width':W(w[0],w[1])}}];
+const style={version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+ sources:{om:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'© OpenStreetMap · OpenFreeMap'}},
+ layers:[
+ {id:'bg',type:'background',paint:{'background-color':C.land}},
+ {id:'farm',type:'fill',source:'om','source-layer':'landcover',filter:['all',['==',['get','class'],'farmland'],['!=',['get','subclass'],'vineyard']],paint:{'fill-color':C.farm}},
+ {id:'vine',type:'fill',source:'om','source-layer':'landcover',filter:['==',['get','subclass'],'vineyard'],paint:{'fill-color':C.vine}},
+ {id:'wood',type:'fill',source:'om','source-layer':'landcover',filter:cls('wood','forest'),paint:{'fill-color':C.wood}},
+ {id:'grass',type:'fill',source:'om','source-layer':'landcover',filter:cls('grass','wetland'),paint:{'fill-color':C.grass}},
+ {id:'res',type:'fill',source:'om','source-layer':'landuse',filter:cls('residential','suburb','neighbourhood'),paint:{'fill-color':C.res}},
+ {id:'ind',type:'fill',source:'om','source-layer':'landuse',filter:cls('industrial','commercial','retail'),paint:{'fill-color':C.ind}},
+ {id:'park',type:'fill',source:'om','source-layer':'park',paint:{'fill-color':C.grass}},
+ {id:'water',type:'fill',source:'om','source-layer':'water',paint:{'fill-color':C.water}},
+ {id:'wway',type:'line',source:'om','source-layer':'waterway',paint:{'line-color':C.water,'line-width':W(.6,4)}},
+ {id:'path',type:'line',source:'om','source-layer':'transportation',minzoom:13,filter:cls('path','track'),paint:{'line-color':'#7b7f93','line-width':W(.5,2),'line-dasharray':[2,1.5]}},
+ {id:'rail',type:'line',source:'om','source-layer':'transportation',filter:cls('rail','transit'),paint:{'line-color':C.rail,'line-width':W(.8,3),'line-dasharray':[3,2]}},
+ ...road('r-min',['minor','service'],C.minor,[.4,9],12),
+ ...road('r-ter',['tertiary'],C.road,[.8,13]),
+ ...road('r-sec',['secondary','primary'],C.main,[1.2,16]),
+ ...road('r-hwy',['trunk','motorway'],C.hwy,[1.6,20]),
+ {id:'bld',type:'fill-extrusion',source:'om','source-layer':'building',minzoom:14,paint:{'fill-extrusion-color':C.bld,'fill-extrusion-height':['coalesce',['get','render_height'],6],'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.9}},
+ {id:'rname',type:'symbol',source:'om','source-layer':'transportation_name',minzoom:14,layout:{'symbol-placement':'line','text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12},paint:{'text-color':'#e6e8f0','text-halo-color':C.halo,'text-halo-width':1.6}},
+ {id:'poi',type:'symbol',source:'om','source-layer':'poi',minzoom:14.5,filter:['has','name'],layout:{'text-field':['get','name'],'text-font':['Noto Sans Regular'],'text-size':12,'text-max-width':8},paint:{'text-color':['match',['get','class'],['grocery','shop','alcohol_shop','bakery','clothing_store'],'#ffcf5c','#c9c2dd'],'text-halo-color':C.halo,'text-halo-width':1.6}},
+ {id:'place',type:'symbol',source:'om','source-layer':'place',filter:cls('city','town','village','hamlet','suburb'),layout:{'text-field':['upcase',['get','name']],'text-font':['Noto Sans Bold'],'text-letter-spacing':.12,'text-size':['match',['get','class'],['city','town'],18,'village',15,12]},paint:{'text-color':'#fff','text-halo-color':'#ff4f9a','text-halo-width':1.2,'text-halo-blur':.5}}]};
+
+let map=null,follow=true,me=null,here=null,first=true,meMk=null,mode=null,cur=null,draft=null;
+const marks=new Map();
+try{
+ map=new maplibregl.Map({container:'map',style,center:[7.957,49.8],zoom:13.6,pitch:45,attributionControl:{compact:true},maxPitch:65});
+ map.on('load',()=>{map.addSource('zones',{type:'geojson',data:zones()});
+  map.addLayer({id:'zf',type:'fill',source:'zones',paint:{'fill-color':['get','c'],'fill-opacity':.14}},'rname');
+  map.addLayer({id:'zl',type:'line',source:'zones',paint:{'line-color':['get','c'],'line-width':1.5,'line-dasharray':[2,2]}},'rname')});
+ map.on('dragstart',()=>setFollow(false));
+ map.on('click',e=>{const f=map.queryRenderedFeatures(e.point,{layers:['poi']})[0];if(!f||mode==='add')return;
+  const g=f.geometry.coordinates;startAdd({lng:g[0],lat:g[1]},{name:f.properties.name,cat:['grocery','shop','bakery','alcohol_shop'].includes(f.properties.class)?'shop':'misc'})});
+ let lp;map.on('touchstart',e=>{if(e.originalEvent.touches.length>1)return;clearTimeout(lp);lp=setTimeout(()=>startAdd(e.lngLat),650)});
+ map.on('touchend',()=>clearTimeout(lp));map.on('movestart',()=>clearTimeout(lp));
+ map.on('contextmenu',e=>startAdd(e.lngLat));
+}catch(e){document.getElementById('map').innerHTML='<p style="padding:90px 20px;color:#a79fba">Karte konnte nicht laden – keine Internetverbindung? Deine Orte und Listen gehen trotzdem über die Liste.</p>'}
+
+function circle(p){const pts=[],n=48;for(let i=0;i<=n;i++){const a=i/n*2*Math.PI;pts.push([p.lng+p.r/(111320*Math.cos(p.lat*Math.PI/180))*Math.cos(a),p.lat+p.r/110540*Math.sin(a)])}return pts}
+function zones(){return{type:'FeatureCollection',features:S.places.map(p=>({type:'Feature',properties:{c:CAT[p.cat].c},geometry:{type:'Polygon',coordinates:[circle(p)]}}))}}
+function drawPlaces(){
+ if(!map)return;const src=map.getSource&&map.getSource('zones');if(src)src.setData(zones());
+ for(const [id,m] of marks){if(!byId(id)){m.remove();marks.delete(id)}}
+ for(const p of S.places){let m=marks.get(p.id);
+  if(!m){const el=document.createElement('div');el.addEventListener('click',ev=>{ev.stopPropagation();openPlace(p.id)});m=new maplibregl.Marker({element:el,anchor:'center'});marks.set(p.id,m);m.setLngLat([p.lng,p.lat]).addTo(map)}
+  m.setLngLat([p.lng,p.lat]);const el=m.getElement();
+  el.innerHTML=blipHTML(p.cat).replace('class="blip"',`class="blip${here===p.id?' here':''}"`)+`<span class="bl">${esc(p.name)}</span>`;}}
+
+/* ---------- GPS ---------- */
+function gps(state,t){$('#gdot').className='dot '+state;$('#gtxt').textContent=t}
+function setFollow(v){follow=v;$('#bLoc').classList.toggle('follow',v)}
+function onPos(pos){
+ const c=pos.coords;me={lat:c.latitude,lng:c.longitude,acc:c.accuracy||30,head:c.heading};
+ gps('on','± '+Math.round(me.acc)+' m');
+ if(map){if(!meMk){const el=document.createElement('div');el.className='me';el.innerHTML='<i></i><svg viewBox="0 0 24 24"><path d="M12 2 20 21 12 16.5 4 21z" fill="#fff" stroke="#ff4f9a" stroke-width="1.6" stroke-linejoin="round"/></svg>';meMk=new maplibregl.Marker({element:el}).setLngLat([me.lng,me.lat]).addTo(map)}
+  meMk.setLngLat([me.lng,me.lat]);if(me.head!=null&&!isNaN(me.head))meMk.getElement().querySelector('svg').style.transform=`rotate(${me.head}deg)`;
+  if(first)map.flyTo({center:[me.lng,me.lat],zoom:16.6,pitch:55,duration:1400});else if(follow&&mode!=='add')map.easeTo({center:[me.lng,me.lat],duration:600})}
+ first=false;check();if(mode==='list')renderList();if(mode==='place')updDist()}
+function check(){
+ if(!me)return;let best=null;
+ for(const p of S.places){const d=dist(me,p);if(d<=p.r+Math.min(me.acc,40)&&(!best||d<best.d))best={p,d}}
+ const id=best?best.p.id:null;
+ $('#where').textContent=best?'Bei: '+best.p.name:'Siefersheim & Umgebung';
+ if(id&&id!==here){here=id;banner(best.p);if(mode!=='add')openPlace(id)}
+ if(!id)here=null;drawPlaces()}
+function banner(p){$('#bnT').textContent=p.name;const open=(p.items||[]).filter(i=>!i.d).length;
+ $('#bnS').textContent=CAT[p.cat].n+(open?' · '+open+' offen':'');const b=$('#banner');b.classList.add('on');clearTimeout(banner.t);banner.t=setTimeout(()=>b.classList.remove('on'),2800)}
+if('geolocation' in navigator){
+ navigator.geolocation.watchPosition(onPos,err=>{gps('',err.code===1?'GPS verweigert':'Kein GPS');if(err.code===1)toast('Standort erlauben, damit die Karte zu dir springt')},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}else gps('','Kein GPS');
+
+/* ---------- Sheet ---------- */
+const sheet=$('#sheet');
+function show(html,m){mode=m;sheet.innerHTML=html;sheet.classList.add('open');document.body.classList.add('sheet-on');sheet.scrollTop=0;requestAnimationFrame(pad)}
+function closeSheet(){mode=null;cur=null;draft=null;sheet.classList.remove('open');document.body.classList.remove('sheet-on');$('#cross').classList.remove('on');pad()}
+function pad(){const h=sheet.classList.contains('open')?sheet.offsetHeight:0;document.documentElement.style.setProperty('--sh',h+'px');if(map)map.setPadding({top:60,bottom:h,left:0,right:0})}
+window.addEventListener('resize',pad);
+
+function openPlace(id){const p=byId(id);if(!p)return;cur=id;
+ if(map)map.easeTo({center:[p.lng,p.lat],zoom:Math.max(map.getZoom(),16),duration:700});
+ const items=p.items||[];
+ show(`<div class="sh-head">${blipHTML(p.cat)}<div><h2>${esc(p.name)}</h2><small id="pd">${CAT[p.cat].n}</small></div><button class="x" data-a="close" aria-label="Schließen">✕</button></div>
+ <label class="l">${p.cat==='shop'?'Einkaufsliste':'Aufgaben'}</label>
+ <ul class="items">${items.map((it,i)=>`<li class="${it.d?'d':''}"><button class="ck" data-a="tog" data-i="${i}" aria-label="Abhaken"></button><span>${esc(it.t)}</span><button class="rm" data-a="rmi" data-i="${i}" aria-label="Entfernen">✕</button></li>`).join('')||'<li class="empty">Noch nichts drauf.</li>'}</ul>
+ <form class="add" id="fAdd"><input type="text" id="iNew" placeholder="${p.cat==='shop'?'z. B. Müsli':'z. B. Sparren nachmessen'}" autocomplete="off"><button class="btn pri" aria-label="Hinzufügen">+</button></form>
+ ${items.some(i=>i.d)?'<button class="btn" data-a="clr" style="margin-top:6px">Erledigte löschen</button>':''}
+ <label class="l" for="tNote">Notizen</label><textarea id="tNote" placeholder="Alles, was du hier wissen musst …">${esc(p.note)}</textarea>
+ <div class="row"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}" target="_blank" rel="noopener">Route</a><button class="btn" data-a="edit">Bearbeiten</button><button class="btn warn" data-a="del">Löschen</button></div>`,'place');
+ updDist();
+ $('#fAdd').onsubmit=e=>{e.preventDefault();const v=$('#iNew').value.trim();if(!v)return;(p.items=p.items||[]).push({t:v,d:false});save();openPlace(id);setTimeout(()=>$('#iNew').focus(),50)};
+ $('#tNote').oninput=e=>{p.note=e.target.value;clearTimeout(openPlace.t);openPlace.t=setTimeout(save,400)}}
+function updDist(){const p=byId(cur),e=$('#pd');if(!p||!e)return;e.textContent=CAT[p.cat].n+(me?' · '+(here===p.id?'du bist hier':fmt(dist(me,p))+' entfernt'):'')}
+
+function startAdd(ll,pre={}){
+ const edit=pre.id?byId(pre.id):null;
+ draft={id:edit?edit.id:null,name:pre.name??edit?.name??'',cat:pre.cat??edit?.cat??'bau',r:edit?.r??CAT[pre.cat??'bau'].r};
+ if(map&&ll)map.jumpTo({center:[ll.lng,ll.lat],zoom:Math.max(map.getZoom(),16.5)});
+ setFollow(false);$('#cross').classList.add('on');
+ show(`<div class="sh-head"><div><h2>${edit?'Ort bearbeiten':'Neuer Ort'}</h2><small>Karte unter die Nadel schieben</small></div><button class="x" data-a="close" aria-label="Abbrechen">✕</button></div>
+ <form id="fS" class="add"><input type="search" id="iS" placeholder="Adresse oder Laden suchen" autocomplete="off"><button class="btn" aria-label="Suchen">Los</button></form><div class="res" id="res"></div>
+ <label class="l" for="iN">Name</label><input type="text" id="iN" value="${esc(draft.name)}" placeholder="z. B. Edeka Wöllstein">
+ <label class="l">Art</label><div class="cats">${Object.keys(CAT).map(k=>`<button class="cat" data-a="cat" data-k="${k}" aria-pressed="${k===draft.cat}">${blipHTML(k)}${CAT[k].n}</button>`).join('')}</div>
+ <label class="l" for="iR">Radius: <span id="rv">${draft.r}</span> m – so nah musst du sein, damit es aufgeht</label><input type="range" id="iR" min="30" max="400" step="10" value="${draft.r}" style="width:100%">
+ <div class="row">${me?'<button class="btn" data-a="mypos">Mein Standort</button>':''}<button class="btn pri" data-a="save" style="flex:1">Speichern</button></div>`,'add');
+ $('#iR').oninput=e=>{draft.r=+e.target.value;$('#rv').textContent=draft.r};
+ $('#iN').oninput=e=>draft.name=e.target.value;
+ $('#fS').onsubmit=e=>{e.preventDefault();search($('#iS').value)}}
+
+async function search(q){q=q.trim();if(!q)return;const r=$('#res');r.textContent='Suche …';
+ try{const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&countrycodes=de&viewbox=7.80,49.90,8.10,49.70&q='+encodeURIComponent(q);
+  const j=await(await fetch(u)).json();
+  r.innerHTML=j.length?j.map((x,i)=>`<button data-a="pick" data-i="${i}"><b>${esc(x.name||x.display_name.split(',')[0])}</b><br><small>${esc(x.display_name.split(',').slice(1,4).join(','))}</small></button>`).join(''):'<div class="empty">Nichts gefunden.</div>';
+  search.last=j}catch(e){r.innerHTML='<div class="empty">Suche geht gerade nicht (Internet?).</div>'}}
+
+function renderList(){
+ const arr=S.places.map(p=>({p,d:me?dist(me,p):null})).sort((a,b)=>a.d!=null&&b.d!=null?a.d-b.d:a.p.name.localeCompare(b.p.name,'de'));
+ show(`<div class="sh-head"><div><h2>Deine Orte</h2><small>${S.places.length} gespeichert</small></div><button class="x" data-a="close" aria-label="Schließen">✕</button></div>
+ ${arr.map(({p,d})=>{const o=(p.items||[]).filter(i=>!i.d).length;return `<button class="pl" data-a="go" data-id="${esc(p.id)}">${blipHTML(p.cat)}<span><b>${esc(p.name)}</b><small>${CAT[p.cat].n}${o?' · '+o+' offen':''}${p.note?' · Notiz':''}</small></span><span class="km">${d!=null?fmt(d):''}</span></button>`}).join('')||'<div class="empty">Noch keine Orte. Tipp auf +, halte lange auf die Karte oder tipp einen Laden-Namen auf der Karte an.</div>'}
+ <label class="l">Sicherung</label><div class="row" style="margin-top:0"><button class="btn" data-a="exp">Exportieren</button><button class="btn" data-a="imp">Importieren</button></div>`,'list')}
+
+sheet.addEventListener('click',e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,p=byId(cur);
+ if(a==='close')closeSheet();
+ else if(a==='tog'){p.items[+b.dataset.i].d=!p.items[+b.dataset.i].d;save();openPlace(p.id);drawPlaces()}
+ else if(a==='rmi'){p.items.splice(+b.dataset.i,1);save();openPlace(p.id)}
+ else if(a==='clr'){p.items=p.items.filter(i=>!i.d);save();openPlace(p.id)}
+ else if(a==='edit')startAdd(null,{id:p.id});
+ else if(a==='del'){if(b.dataset.sure){S.places=S.places.filter(x=>x.id!==p.id);save();closeSheet();drawPlaces();toast('Ort gelöscht')}else{b.dataset.sure=1;b.textContent='Wirklich löschen?'}}
+ else if(a==='cat'){draft.cat=b.dataset.k;if(!draft.id){draft.r=CAT[draft.cat].r;$('#iR').value=draft.r;$('#rv').textContent=draft.r}sheet.querySelectorAll('.cat').forEach(c=>c.setAttribute('aria-pressed',c===b))}
+ else if(a==='pick'){const x=search.last[+b.dataset.i];if(map)map.jumpTo({center:[+x.lon,+x.lat],zoom:17.2});if(!$('#iN').value){draft.name=x.name||x.display_name.split(',')[0];$('#iN').value=draft.name}$('#res').innerHTML=''}
+ else if(a==='mypos'){if(map&&me)map.jumpTo({center:[me.lng,me.lat],zoom:17.2})}
+ else if(a==='save'){const name=$('#iN').value.trim();if(!name){toast('Gib dem Ort einen Namen');$('#iN').focus();return}
+  const c=map?map.getCenter():me||{lng:7.957,lat:49.8};let t=draft.id?byId(draft.id):null;
+  if(!t){t={id:Date.now().toString(36),items:[],note:''};S.places.push(t)}
+  Object.assign(t,{name,cat:draft.cat,r:draft.r,lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6)});save();
+  $('#cross').classList.remove('on');here=null;drawPlaces();openPlace(t.id);check()}
+ else if(a==='go'){openPlace(b.dataset.id)}
+ else if(a==='exp'){const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const l=document.createElement('a');l.href=URL.createObjectURL(blob);l.download='revier-sicherung-'+new Date().toLocaleDateString('de-DE').replace(/\./g,'-')+'.json';l.click();toast('Sicherung gespeichert')}
+ else if(a==='imp')$('#imp').click()});
+$('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const j=JSON.parse(await f.text());let n=0;for(const p of j.places||[]){if(!p.id||!CAT[p.cat]||typeof p.lat!=='number')continue;const i=S.places.findIndex(x=>x.id===p.id);if(i>=0)S.places[i]=p;else S.places.push(p);n++}
+  save();drawPlaces();renderList();toast(n+' Orte importiert')}catch(err){toast('Datei konnte nicht gelesen werden')}e.target.value=''};
+
+$('#bAdd').onclick=()=>startAdd(me);
+$('#bList').onclick=()=>mode==='list'?closeSheet():renderList();
+$('#bLoc').onclick=()=>{setFollow(true);if(me&&map)map.flyTo({center:[me.lng,me.lat],zoom:16.6,pitch:55});else toast('Warte auf GPS …')};
+if(map)map.on('load',drawPlaces);else drawPlaces();
+setFollow(true);
+}
+</script>
+</body>
+</html>
